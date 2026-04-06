@@ -1,6 +1,5 @@
-import os
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import hydra
 import lightning as pl
@@ -13,6 +12,13 @@ from omegaconf import OmegaConf, open_dict
 from jepa import JEPA
 from module import ARPredictor, Embedder, MLP, SIGReg
 from utils import get_column_normalizer, get_img_preprocessor, ModelObjectCallBack
+
+
+def get_dataset_namespace(dataset_name: str) -> str:
+    parts = PurePosixPath(str(dataset_name)).parts
+    if not parts:
+        raise ValueError("cfg.data.dataset.name must not be empty")
+    return parts[0]
 
 
 def lejepa_forward(self, batch, stage, cfg):
@@ -144,8 +150,10 @@ def run(cfg):
     ##       training       ##
     ##########################
 
-    run_id = cfg.get("subdir") or ""
-    run_dir = Path(swm.data.utils.get_cache_dir(), run_id)
+    dataset_namespace = get_dataset_namespace(cfg.data.dataset.name)
+    run_dir = Path(swm.data.utils.get_cache_dir(), dataset_namespace)
+    if cfg.get("subdir"):
+        run_dir = run_dir / cfg.subdir
 
     logger = None
     if cfg.wandb.enabled:
@@ -162,6 +170,7 @@ def run(cfg):
 
     trainer = pl.Trainer(
         **cfg.trainer,
+        default_root_dir=str(run_dir),
         callbacks=[object_dump_callback],
         num_sanity_val_steps=1,
         logger=logger,

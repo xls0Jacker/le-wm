@@ -3,7 +3,7 @@ defaults:
   - data: pusht
 
 output_model_name: lewm
-subdir: ${hydra:job.id}
+subdir: null
 
 num_workers: 6
 train_split: 0.9
@@ -14,7 +14,7 @@ encoder_scale: tiny
 dump_object: True
 
 trainer:
-  max_epochs: 100
+  max_epochs: 10
   devices: auto
   accelerator: gpu
   precision: bf16
@@ -33,7 +33,7 @@ optimizer:
   weight_decay: 1e-3
 
 wandb:
-  enabled: True
+  enabled: False
   config:
     entity: lewm
     project: lewm
