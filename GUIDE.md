@@ -71,7 +71,7 @@ python train.py data=pusht
 
 # 训练其他任务
 python train.py data=tworoom
-python train.py data=ogbench
+python train.py data=ogb
 python train.py data=dmc
 ```
 
@@ -102,6 +102,7 @@ python train.py data=dmc
 
 ```bash
 python train.py data=pusht trainer.max_epochs=50 loader.batch_size=64 optimizer.lr=1e-4
+CUDA_VISIBLE_DEVICES=0 python train.py data=pusht # 单卡训练
 ```
 
 ### 3.4 训练输出
@@ -122,6 +123,22 @@ python train.py data=pusht trainer.max_epochs=50 loader.batch_size=64 optimizer.
 ```
 总损失 = pred_loss + λ × sigreg_loss
 ```
+
+### 3.6 世界模型实际输出是什么
+
+LeWM 训练出的世界模型，核心输出不是像素重建图，也不是 reward / done 预测，而是未来观测的潜在表征（latent embedding）。
+
+结合 `jepa.py` 和 `train.py`，可以把输出分成 3 层理解：
+
+- `emb`：编码器对输入图像序列得到的状态表征，shape 为 `(B, T, D)`；默认 `D = wm.embed_dim = 192`
+- `pred_emb`：预测器根据历史 `emb` 和历史动作编码 `act_emb` 预测出的未来表征序列；训练时直接与目标表征 `tgt_emb` 做 MSE
+- `predicted_emb`：规划阶段 rollout 得到的多步未来表征轨迹，供 MPC 与目标表征 `goal_emb` 比较并计算代价
+
+因此，LeWM 学到的是“在 latent 空间里根据历史观测和动作预测未来状态”的能力，而不是把未来帧直接解码回 RGB 图像。
+
+如果用一句话概括：
+
+> LeWM 的世界模型输出是未来状态的 embedding 序列，以及基于这些 embedding 计算出的规划代价，不是像素级重建结果。
 
 ## 4. 评估（规划）
 
@@ -186,6 +203,54 @@ python eval.py --config-name=pusht.yaml policy=pusht/lewm solver=cem
 - 完整配置
 - 评估指标（metrics）
 - 评估耗时
+
+同时，`eval.py` 会默认保存评估 rollout 视频：
+- 视频文件名形如 `rollout_0.mp4`、`rollout_1.mp4`
+- 非随机策略时，视频保存在检查点路径的父目录下
+- `policy=random` 时，视频保存在仓库根目录
+
+### 4.6 Decoder 可视化说明
+
+当前仓库**没有**提供 image decoder / reconstruction decoder，因此也没有“把 latent 解码回图像”的可视化脚本可直接运行。
+
+原因是本项目的本地模型实现只包含：
+- 图像编码器 `encoder`
+- 动作编码器 `action_encoder`
+- 未来表征预测器 `predictor`
+- 投影头 `projector` / `pred_proj`
+
+对应代码见 `jepa.py` 中的 `JEPA(...)` 组装逻辑；训练入口 `train.py` 也只优化表征预测损失和 `SIGReg` 正则，没有重建损失，因此没有可直接调用的 decoder checkpoint。
+
+如果你想看当前项目已有的可视化，请运行评估脚本生成 rollout 视频：
+
+```bash
+# PushT rollout 可视化
+python eval.py --config-name=pusht.yaml policy=pusht/lewm
+
+# TwoRoom rollout 可视化
+python eval.py --config-name=tworoom.yaml policy=tworoom/lewm
+
+# Cube rollout 可视化
+python eval.py --config-name=cube.yaml policy=ogbench/lewm
+
+# Reacher rollout 可视化
+python eval.py --config-name=reacher.yaml policy=dmc/lewm
+
+# 随机策略基线可视化
+python eval.py --config-name=pusht.yaml policy=random
+```
+
+说明：
+- 这些命令生成的是环境 rollout 视频，不是 decoder reconstruction
+- 每次评估会按 `eval.num_eval` 并行生成多个 `rollout_*.mp4`
+- 若只想快速查看单条视频，可在命令行覆盖 `eval.num_eval=1`
+
+```bash
+# 仅生成 1 条 PushT rollout 视频
+python eval.py --config-name=pusht.yaml policy=pusht/lewm eval.num_eval=1
+```
+
+如果后续需要“decoder 可视化”，需要额外实现一个从 embedding 到像素空间的解码器，并单独训练或微调；当前仓库没有现成入口命令。
 
 ## 5. 加载检查点（编程接口）
 
